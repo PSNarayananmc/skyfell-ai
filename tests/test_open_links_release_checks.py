@@ -10,10 +10,10 @@ import asyncio
 
 import pytest
 
-from freefall import instant
-from freefall.commands import Command, Rejected, parse_line, quote
-from freefall.safety.gate import SafetyGate
-from freefall.types import Frame
+from skyfell import instant
+from skyfell.commands import Command, Rejected, parse_line, quote
+from skyfell.safety.gate import SafetyGate
+from skyfell.types import Frame
 from brain_host import as_brain_host
 
 

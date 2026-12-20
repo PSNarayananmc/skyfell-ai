@@ -1,0 +1,8 @@
+{
+  "about": "Models that passed the Skyfell benchmark. skyfell models marks them 'tested with Skyfell'. Add an id only after it passes the benchmark.",
+  "updated": "2026-12-15",
+  "models": {
+    "openrouter": [],
+    "vercel": []
+  }
+}
