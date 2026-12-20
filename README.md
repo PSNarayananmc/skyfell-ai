@@ -50,6 +50,20 @@ curl -fsSL https://PSNarayananmc.github.io/skyfell/install.sh | sh
 
 Homebrew is not published yet. Use the one-line installer or the DMG above.
 
+### Ubuntu 20.04 LTS (Linux)
+
+Linux ships as one AppImage built for Ubuntu 20.04 LTS first: the client is a static binary with no glibc dependency at all, and the brain carries its own CPython 3.12 and its pinned dependencies (all selected for glibc 2.28 and older), so nothing is installed and no system Python is needed. The same file runs on every newer Ubuntu, Debian, Fedora and Arch.
+
+Download `Skyfell-x86_64.AppImage` from the [releases page](https://github.com/PSNarayananmc/skyfell-ai/releases/latest), then:
+
+```bash
+chmod +x Skyfell-x86_64.AppImage
+./Skyfell-x86_64.AppImage             # starts the brain, then the client
+./Skyfell-x86_64.AppImage brain --help
+```
+
+On 20.04's default X11 session, capture and acting work out of the box. Wayland capture (PipeWire) is not in the static build because 20.04 predates PipeWire; use an X11 session there, or build with `--gnu` on a newer distribution. If your desktop cannot mount AppImages, run it with `--appimage-extract-and-run`. Building from source on 20.04: the brain needs Python 3.11+, which 20.04's repos do not carry (`sudo add-apt-repository ppa:deadsnakes/ppa && sudo apt install python3.12 python3.12-venv`), and the client needs a Rust 1.85+ toolchain from [rustup](https://rustup.rs).
+
 From source (needs the Command Line Tools, `xcode-select --install`, no Xcode, and Python 3.11+ or [uv](https://docs.astral.sh/uv/)):
 
 ```bash
@@ -577,5 +591,7 @@ make test                     # Python tests, then Swift tests (CI runs the same
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+Skyfell is a fork of [Freefall](https://github.com/walidboulanouar/freefall) by Walid Boulanouar, renamed and shipped with a static Linux client so one AppImage runs on Ubuntu 20.04 LTS and every newer release. Thank you, Walid.
 
 The optional pointer lane talks to [Dexter-1 0.8B](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) by Steelman Labs, whose model and [server code](https://github.com/Steelman-Labs/dexter) are licensed under Apache 2.0. Neither is bundled; you run the server yourself.

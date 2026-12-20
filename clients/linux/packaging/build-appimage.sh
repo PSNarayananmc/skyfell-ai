@@ -2,12 +2,21 @@
 # Build Skyfell-x86_64.AppImage: the Linux client plus the brain on a
 # standalone CPython, in one file. Builds only; never uploads or publishes.
 #
-#   clients/linux/packaging/build-appimage.sh [--no-pipewire]
+#   clients/linux/packaging/build-appimage.sh [--no-pipewire] [--gnu]
 #
 # Linux x86_64 only. Needs: cargo (pinned toolchain), libpipewire-0.3-dev and
 # clang (unless --no-pipewire), curl, sha256sum, tar, file. Every download is
 # pinned and checked against its SHA-256 before use; the brain's Python
 # dependencies are the exact pins in pyproject.toml, wheels only.
+#
+# The client is built as a static musl binary by default, so the AppImage runs
+# on any distribution regardless of its glibc: Ubuntu 20.04 (glibc 2.31),
+# older LTS releases and rolling ones alike. Every Rust dependency of the
+# Linux client is pure Rust, so this needs only the rustup target
+# (self-contained linking, no musl-gcc). PipeWire's C library cannot link
+# statically, so a static build ships without Wayland capture; pass --gnu for
+# a pipewire-enabled build against the host glibc. X11 desktops (the default
+# on Ubuntu 20.04) are unaffected: X11 capture is always compiled in.
 #
 # Output: .scratch/appimage/Skyfell-x86_64.AppImage
 set -euo pipefail
@@ -17,7 +26,15 @@ OUT="$ROOT/.scratch/appimage"
 CACHE="$OUT/cache"
 APPDIR="$OUT/Skyfell.AppDir"
 FEATURES="--features pipewire"
-[ "${1:-}" = "--no-pipewire" ] && FEATURES=""
+STATIC="--target x86_64-unknown-linux-musl"
+for arg in "$@"; do
+  case "$arg" in
+    --no-pipewire) FEATURES="" ;;
+    --gnu) STATIC="" ;;
+  esac
+done
+# A static musl build has no C toolchain for PipeWire: drop the feature.
+[ -n "$STATIC" ] && FEATURES=""
 
 if [ "$(uname -s)-$(uname -m)" != "Linux-x86_64" ]; then
   echo "build-appimage.sh runs on Linux x86_64 only" >&2
@@ -45,7 +62,7 @@ fetch() { # spec -> prints the verified local path
   echo "$CACHE/$name"
 }
 
-echo "1/6 client (release$( [ -n "$FEATURES" ] && echo ', pipewire'))"
+echo "1/6 client (release$( [ -n "$STATIC" ] && echo ', static musl')$( [ -n "$FEATURES" ] && echo ', pipewire'))"
 # No build machine paths in the binary (panic locations, debug strings):
 # the repo, the cargo home and the home directory are remapped. Whichever
 # mapping wins for a path under both, neither real prefix stays.
@@ -54,12 +71,14 @@ export RUSTFLAGS="--remap-path-prefix=$HOME=/build-home --remap-path-prefix=$CAR
 # Its own target dir: other RUSTFLAGS would rebuild the normal one.
 export CARGO_TARGET_DIR="$OUT/target"
 # shellcheck disable=SC2086
-cargo build --locked --release --manifest-path "$ROOT/clients/Cargo.toml" -p skyfell-linux $FEATURES
+cargo build --locked --release --manifest-path "$ROOT/clients/Cargo.toml" -p skyfell-linux $STATIC $FEATURES
 
 echo "2/6 AppDir"
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin"
-install -m 0755 "$CARGO_TARGET_DIR/release/skyfell-linux" "$APPDIR/usr/bin/skyfell-linux"
+BIN_DIR="$CARGO_TARGET_DIR/release"
+[ -n "$STATIC" ] && BIN_DIR="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release"
+install -m 0755 "$BIN_DIR/skyfell-linux" "$APPDIR/usr/bin/skyfell-linux"
 install -m 0755 "$ROOT/clients/linux/packaging/AppRun" "$APPDIR/AppRun"
 install -m 0644 "$ROOT/clients/linux/packaging/skyfell.desktop" "$APPDIR/skyfell.desktop"
 install -m 0644 "$ROOT/clients/linux/packaging/skyfell.svg" "$APPDIR/skyfell.svg"
@@ -74,8 +93,23 @@ echo "3/6 standalone CPython"
 tar -xzf "$(fetch "$PYTHON")" -C "$APPDIR"   # extracts python/
 
 echo "4/6 brain and its pinned dependencies (wheels only)"
+# Wheels are picked for manylinux_2_28 (glibc 2.28) and older, not for this
+# build machine's glibc: a wheel selected for a newer glibc would not load on
+# Ubuntu 20.04 (2.31). Everything pinned ships a 2_28 wheel or older, so the
+# pinned versions in pyproject.toml are unchanged.
+WHEELS="$OUT/wheels"
+rm -rf "$WHEELS"
+mkdir -p "$WHEELS"
+# Our own wheel first: pure Python, built here from this checkout.
+"$APPDIR/python/bin/python3" -I -m pip wheel --no-deps --disable-pip-version-check \
+  --no-cache-dir --wheel-dir "$WHEELS" "$ROOT" >/dev/null
+# Then every pinned dependency, selected for the oldest platform we support.
+"$APPDIR/python/bin/python3" -I -m pip download --disable-pip-version-check \
+  --no-cache-dir --only-binary ':all:' \
+  --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 --platform manylinux_2_17_x86_64 \
+  -d "$WHEELS" "$WHEELS"/skyfell-*.whl >/dev/null
 "$APPDIR/python/bin/python3" -I -m pip install --disable-pip-version-check --no-cache-dir --no-compile \
-  --only-binary ':all:' --no-binary skyfell "$ROOT"
+  --only-binary ':all:' --no-index --find-links "$WHEELS" "$WHEELS"/skyfell-*.whl >/dev/null
 # No microphone package, no tests, no caches in the image.
 find "$APPDIR/python" -name '__pycache__' -type d -prune -exec rm -rf {} +
 # pip records where a local project came from (direct_url.json holds the
